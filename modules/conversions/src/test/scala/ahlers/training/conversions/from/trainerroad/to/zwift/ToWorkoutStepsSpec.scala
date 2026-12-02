@@ -54,9 +54,83 @@ class ToWorkoutStepsSpec extends AnyWordSpec {
     }
   }
 
+  /**
+   * Unlike [[ToWorkoutStepsSpec.arbSteps]], adjacent steps here are continuous (''i.e.'', one ends where the next begins), and are sampled the way TrainerRoad does (see [[ToWorkoutStepsSpec.toTrainerRoadWorkoutData]]).
+   * @see [[https://github.com/michaelahlers/training-utilities/issues/27]]
+   */
+  "Adjacent ramps" when {
+    import ToWorkoutStepsSpec.toTrainerRoadWorkoutData
+
+    "pyramid-shaped" in {
+      val workouts = toTrainerRoadWorkoutData(
+        (Seconds(60), 50f, 50f),
+        (Seconds(180), 50f, 80f),
+        (Seconds(180), 80f, 50f),
+        (Seconds(180), 50f, 40f),
+      )
+
+      ToWorkoutSteps
+        .from(workouts)
+        .valid.value
+        .shouldMatchTo(NonEmptyList.of[WorkoutStep](
+          WorkoutStep.Warmup(Seconds(60), 50f, 50f),
+          WorkoutStep.Ramp(Seconds(180), 50f, 79.83f),
+          WorkoutStep.Ramp(Seconds(180), 80f, 50.17f),
+          WorkoutStep.Cooldown(Seconds(180), 50f, 40f),
+        ))
+    }
+
+    "same direction, different slopes" in {
+      val workouts = toTrainerRoadWorkoutData(
+        (Seconds(60), 50f, 50f),
+        (Seconds(180), 50f, 60f),
+        (Seconds(180), 60f, 90f),
+        (Seconds(180), 90f, 40f),
+      )
+
+      ToWorkoutSteps
+        .from(workouts)
+        .valid.value
+        .shouldMatchTo(NonEmptyList.of[WorkoutStep](
+          WorkoutStep.Warmup(Seconds(60), 50f, 50f),
+          WorkoutStep.Ramp(Seconds(180), 50f, 59.94f),
+          WorkoutStep.Ramp(Seconds(180), 60f, 89.83f),
+          WorkoutStep.Cooldown(Seconds(180), 90f, 40f),
+        ))
+    }
+
+  }
+
 }
 
 object ToWorkoutStepsSpec {
+
+  /**
+   * Samples each segment (duration, starting and ending FTP percent) once per second, as TrainerRoad does.
+   * The ending FTP percent of a segment isn't sampled; it's the first sample of the next segment, or the "terminator" sample following the last segment.
+   */
+  def toTrainerRoadWorkoutData(
+    segments: (Time, Float, Float)*,
+  ): NonEmptyList[WorkoutData] = {
+    val ftpPercents: Seq[Float] =
+      segments.flatMap { case (duration, ftpPercentStart, ftpPercentEnd) =>
+        val seconds = duration.toSeconds.toInt
+        (0 until seconds).map { slice =>
+          ftpPercentStart + (ftpPercentEnd - ftpPercentStart) * slice / seconds
+        }
+      } :+ segments.last._3
+
+    NonEmptyList
+      .fromListUnsafe(ftpPercents.toList)
+      .zipWithIndex
+      .map { case (ftpPercent, slice) =>
+        WorkoutData(
+          offset = Seconds(slice),
+          memberFtpPercent = 0,
+          ftpPercent = ftpPercent,
+        )
+      }
+  }
 
   def toFtpPercents(
     step: WorkoutStep,

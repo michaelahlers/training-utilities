@@ -169,8 +169,25 @@ object StepList {
     }
 
     /**
-     * @return `true` ''iff'' the [[Slope]] of `last` and `next` are either both [[Slope.Zero]] ''or'' their [[Slope.NonZero.ratio]] are within a small tolerance.
+     * @return `true` ''iff'' `lastRatio` and `nextRatio` (each a [[Slope.NonZero.ratio]]) are within a small tolerance.
      * @todo Make tolerance configurable.
+     */
+    def isSameRatio(
+      lastRatio: Float,
+      nextRatio: Float,
+    ): Boolean = {
+
+      /**
+       * Ratios are in FTP percent per millisecond, so typical ramps are well under `0.001f` (''e.g.'', 20% over five minutes is about `0.00007f`).
+       * An absolute tolerance would treat almost any two ramps as the same, so scale it with the slope, but keep a small floor to absorb rounding in [[WorkoutData.ftpPercent]].
+       */
+      val tolerance: Float = math.max(math.abs(lastRatio) * 0.01f, 0.000001f)
+
+      lastRatio === nextRatio +- tolerance
+    }
+
+    /**
+     * @return `true` ''iff'' the [[Slope]] of `last` and `next` are either both [[Slope.Zero]] ''or'' point in the same direction with their [[Slope.NonZero.ratio]] within a small tolerance.
      */
     def isSameSlope(
       last: Ramp,
@@ -180,9 +197,10 @@ object StepList {
       val nextSlope = Slope.from(last.start, next)
 
       (lastSlope, nextSlope) match {
-        case (Slope.Zero, Slope.Zero)                             => true
-        case (Slope.NonZero(lastRatio), Slope.NonZero(nextRatio)) => lastRatio === nextRatio +- 0.001f
-        case _                                                    => false
+        case (Slope.Zero, Slope.Zero)                               => true
+        case (Slope.Positive(lastRatio), Slope.Positive(nextRatio)) => isSameRatio(lastRatio, nextRatio)
+        case (Slope.Negative(lastRatio), Slope.Negative(nextRatio)) => isSameRatio(lastRatio, nextRatio)
+        case _                                                      => false
       }
     }
 
