@@ -45,6 +45,8 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: sbt
+      - name: Setup sbt
+        uses: sbt/setup-sbt@v1
       - run: git fetch --tags || true
       #- name: Setup Windows C++ toolchain
       #  uses: ilammy/msvc-dev-cmd@v1
